@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cricket">
+<title>Cricket Scorer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; background: #0b5d1e; color: #fff; margin: 0; padding: 14px; text-align: center; }
+  h1 { margin: 6px 0 10px; font-size: 22px; }
+  h2 { font-size: 16px; margin: 14px 0 6px; text-align: left; }
+  .wrap { max-width: 460px; margin: 0 auto; }
+  .card { background: #084a18; border-radius: 10px; padding: 10px; margin: 10px 0; }
+  input, select, textarea { width: 100%; padding: 10px; border-radius: 8px; border: none; font-size: 16px; margin: 4px 0; }
+  textarea { height: 120px; }
+  label { display: block; text-align: left; font-size: 14px; margin-top: 8px; opacity: 0.9; }
+  .score { font-size: 54px; font-weight: bold; margin: 4px 0; }
+  .small { font-size: 15px; opacity: 0.9; margin: 3px 0; }
+  .big { font-size: 20px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 4px 3px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { opacity: 0.75; font-weight: normal; border-bottom: 1px solid #0b5d1e; }
+  tr.on td:first-child { font-weight: bold; }
+  .ball { display: inline-block; min-width: 28px; padding: 4px 6px; margin: 2px; border-radius: 50%; background: #fff; color: #0b5d1e; font-weight: bold; }
+  .ball.w { background: #d32f2f; color: #fff; }
+  .ball.x { background: #fbc02d; color: #000; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+  button { font-size: 20px; padding: 14px 0; border: none; border-radius: 12px; background: #fff; color: #0b5d1e; font-weight: bold; }
+  button:active { transform: scale(0.96); }
+  button.wide { width: 100%; margin-top: 8px; }
+  .wicket { background: #d32f2f; color: #fff; }
+  .extra { background: #fbc02d; color: #000; }
+  .util { background: #333; color: #fff; font-size: 15px; padding: 12px 0; }
+  .hidden { display: none; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal { background: #0b5d1e; border: 2px solid #fff; border-radius: 14px; padding: 16px; width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; }
+  .modal button { margin-top: 10px; width: 100%; }
+  .status { font-size: 13px; padding: 6px; border-radius: 8px; margin-bottom: 8px; background: #084a18; }
+  .status.err { background: #d32f2f; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .tabs button { font-size: 15px; padding: 10px 0; background: #084a18; color: #fff; }
+  .tabs button.active { background: #fff; color: #0b5d1e; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Cricket Scorer</h1>
+  <div class="status" id="status">Starting...</div>
+
+  <div class="card">
+    <div class="small" id="authText">Viewing only</div>
+    <button class="wide util" id="authBtn" onclick="openSignIn()">Scorer sign in</button>
+    <button class="wide util" onclick="openConnect()">Database settings</button>
+  </div>
+
+  <div class="tabs">
+    <button id="tabScore" class="active" onclick="showTab('score')">Match</button>
+    <button id="tabStats" onclick="showTab('stats')">Stats</button>
+  </div>
+
+  <!-- MATCH AREA -->
+  <div id="scoreArea">
+
+    <div id="setup" class="scorer-only hidden">
+      <h2>Saved teams</h2>
+      <div class="card">
+        <div id="squadList"></div>
+        <button class="wide util" onclick="openSquadEditor(-1)">Add a team</button>
+        <button class="wide util" onclick="openMovePlayer(false)">Move a player between teams</button>
+      </div>
+
+      <h2>New match</h2>
+      <div class="card">
+        <label>Team 1 (bats first)</label>
+        <select id="t1sel" onchange="fillXI(1)"></select>
+        <div id="t1xi" class="small" style="text-align:left"></div>
+        <label>Team 2</label>
+        <select id="t2sel" onchange="fillXI(2)"></select>
+        <div id="t2xi" class="small" style="text-align:left"></div>
+        <label>Overs per innings</label>
+        <input id="maxOvers" type="number" min="1" max="50" value="20">
+      </div>
+      <button class="wide" onclick="startMatch()">Start Match</button>
+    </div>
+
+    <div id="viewerWait" class="small hidden">No live match right now. Check the Stats tab for finished matches.</div>
+
+    <div id="match" class="hidden">
+      <div class="small" id="inningsLabel"></div>
+      <div class="score" id="score">0/0</div>
+      <div class="big" id="overs"></div>
+      <div class="small" id="rates"></div>
+      <div class="small" id="extras"></div>
+      <div class="card hidden" id="chase"></div>
+
+      <div class="card"><table id="batTable"></table></div>
+      <div class="card"><table id="bowlTable"></table></div>
+      <div class="card" id="thisOver"></div>
+
+      <div class="scorer-only hidden">
+        <div class="grid">
+          <button onclick="addRuns(0)">0</button>
+          <button onclick="addRuns(1)">1</button>
+          <button onclick="addRuns(2)">2</button>
+          <button onclick="addRuns(3)">3</button>
+          <button onclick="addRuns(4)">4</button>
+          <button onclick="addRuns(6)">6</button>
+          <button class="extra" onclick="addExtra('Wd')">Wide</button>
+          <button class="extra" onclick="openNoBall()">No Ball</button>
+          <button class="wicket" onclick="openWicket()">Wicket</button>
+        </div>
+        <div class="grid">
+          <button class="util" onclick="undo()">Undo</button>
+          <button class="util" onclick="endInnings()">End Innings</button>
+          <button class="util" onclick="newMatch()">New Match</button>
+        </div>
+        <button class="wide util" onclick="openMovePlayer(true)">Move a player between teams</button>
+      </div>
+
+      <h2>Full scorecard</h2>
+      <div id="scorecard"></div>
+    </div>
+  </div>
+
+  <!-- STATS AREA -->
+  <div id="statsArea" class="hidden">
+    <button class="wide util" onclick="loadEverything()">Refresh stats</button>
+    <h2>Batting</h2>
+    <div class="card"><table id="careerBat"></table></div>
+    <h2>Bowling</h2>
+    <div class="card"><table id="careerBowl"></table></div>
+    <h2>Awards</h2>
+    <div class="card" id="awards"></div>
+    <h2>Every ball</h2>
+    <div class="card">
+      <label>Match</label>
+      <select id="log_match" onchange="loadBallLog()"></select>
+      <label>Show balls for</label>
+      <select id="log_mode" onchange="renderBallLog()">
+        <option value="all">Everyone</option>
+        <option value="bat">A batter</option>
+        <option value="bowl">A bowler</option>
+      </select>
+      <select id="log_player" class="hidden" onchange="renderBallLog()"></select>
+      <div id="ballLog"></div>
+    </div>
+    <h2>Past matches</h2>
+    <div class="card" id="pastMatches"></div>
+  </div>
+</div>
+
+<div id="overlay" class="overlay hidden" style="display:none"><div class="modal" id="modal"></div></div>
+
+<script>
+  const KEY = 'cricketShared1match';
+  const CFG_KEY = 'cricketShared1';
+  const SQUAD_KEY = 'cricketSquads2';
+  let S = null;           // the match on screen
+  let CFG = null;         // { url, key }
+  let SESSION = null;     // the scorer's sign-in
+  try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+  try { CFG = JSON.parse(localStorage.getItem(CFG_KEY)); } catch (e) { CFG = null; }
+  try { SESSION = JSON.parse(localStorage.getItem('cricketSession1')); } catch (e) { SESSION = null; }
+
+  // ---------- helpers ----------
+  function $(id) { return document.getElementById(id); }
+  function isScorer() { return !!(SESSION && SESSION.access_token); }
+  function cur() { return S.inn[S.innings - 1]; }
+  function batTeamIdx() { return S.innings === 1 ? 0 : 1; }
+  function bowlTeamIdx() { return S.innings === 1 ? 1 : 0; }
+  function batters() { return S.teams[batTeamIdx()].players; }
+  function bowlers() { return S.teams[bowlTeamIdx()].players; }
+  function oversText(b) { return Math.floor(b / 6) + '.' + (b % 6); }
+  function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+  function sr(runs, balls) { return balls ? (runs * 100 / balls).toFixed(1) : '0.0'; }
+  function econ(runs, balls) { return balls ? (runs * 6 / balls).toFixed(2) : '0.00'; }
+  function pname(t, idx) { return S.teams[t].players[idx]; }
+
+  function setStatus(msg, isErr) {
+    const el = $('status');
+    el.textContent = msg;
+    el.className = 'status' + (isErr ? ' err' : '');
+  }
+
+  function openModal(html) { $('modal').innerHTML = html; $('overlay').classList.remove('hidden'); $('overlay').style.display = 'flex'; }
+  function closeModal() { $('overlay').classList.add('hidden'); $('overlay').style.display = 'none'; }
+
+  function newInnings() {
+    return {
+      runs: 0, wickets: 0, balls: 0, extras: 0,
+      bat: {}, bowl: {}, order: [],
+      striker: null, nonStriker: null, bowler: null, lastBowler: null,
+      over: [], fow: [], done: false, seq: 0
+    };
+  }
+  function batStat(i, idx) {
+    if (!i.bat[idx]) i.bat[idx] = { runs: 0, balls: 0, fours: 0, sixes: 0, out: '' };
+    return i.bat[idx];
+  }
+  function bowlStat(i, idx) {
+    if (!i.bowl[idx]) i.bowl[idx] = { balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0 };
+    return i.bowl[idx];
+  }
+
+  // ---------- saved teams (kept on the scorer's phone, copied to the database) ----------
+  let SQ = [];
+  try { SQ = JSON.parse(localStorage.getItem(SQUAD_KEY)) || []; } catch (e) { SQ = []; }
+  let playingXI = { 1: [], 2: [] };
+
+  function saveSquads() {
+    localStorage.setItem(SQUAD_KEY, JSON.stringify(SQ));
+    renderSquads();
+    pushSquads();
+  }
+
+  function renderSquads() {
+    const box = $('squadList');
+    if (!box) return;
+    box.innerHTML = SQ.length ? SQ.map((t, n) =>
+      '<div style="text-align:left;margin:6px 0"><b>' + esc(t.name) + '</b> (' + t.players.length + ' players)' +
+      '<button class="util wide" onclick="openSquadEditor(' + n + ')">Edit</button></div>'
+    ).join('') : '<div class="small">No teams yet. Tap Add a team.</div>';
+    ['t1sel', 't2sel'].forEach((id, k) => {
+      const el = $(id);
+      if (!el) return;
+      const keep = el.value;
+      el.innerHTML = '<option value="">Choose a team</option>' +
+        SQ.map((t, n) => '<option value="' + n + '">' + esc(t.name) + '</option>').join('');
+      if (keep !== '' && SQ[keep]) el.value = keep;
+      fillXI(k + 1);
+    });
+  }
+
+  function fillXI(which) {
+    const sel = $('t' + which + 'sel');
+    const box = $('t' + which + 'xi');
+    if (!sel || !box) return;
+    const n = sel.value;
+    if (n === '' || !SQ[n]) { box.innerHTML = ''; playingXI[which] = []; return; }
+    const squad = SQ[n].players;
+    playingXI[which] = squad.map((p, idx) => idx).slice(0, 11);
+    box.innerHTML = '<div>Tick who is playing:</div>' +
+      squad.map((p, idx) =>
+        '<label style="display:flex;gap:8px;align-items:center;margin:2px 0;font-size:15px">' +
+        '<input type="checkbox" style="width:auto;margin:0" ' + (playingXI[which].includes(idx) ? 'checked' : '') +
+        ' onchange="toggleXI(' + which + ',' + idx + ',this.checked)"> ' + esc(p) + '</label>'
+      ).join('');
+  }
+
+  function toggleXI(which, idx, on) {
+    const list = playingXI[which];
+    const at = list.indexOf(idx);
+    if (on && at < 0) list.push(idx);
+    if (!on && at >= 0) list.splice(at, 1);
+    list.sort((a, b) => a - b);
+  }
+
+  function openSquadEditor(n) {
+    const t = n >= 0 ? SQ[n] : { name: '', players: [] };
+    openModal(
+      '<h2>' + (n >= 0 ? 'Edit team' : 'New team') + '</h2>' +
+      '<label>Team name</label><input id="sq_name" value="' + esc(t.name) + '">' +
+      '<label>Players, one per line</label><textarea id="sq_players" style="height:200px">' + esc(t.players.join('\n')) + '</textarea>' +
+      '<button onclick="saveSquad(' + n + ')">Save team</button>' +
+      (n >= 0 ? '<button class="wicket" onclick="deleteSquad(' + n + ')">Delete team</button>' : '') +
+      '<button class="util" onclick="closeModal()">Cancel</button>'
+    );
+  }
+
+  function saveSquad(n) {
+    const name = $('sq_name').value.trim();
+    const players = $('sq_players').value.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!name) { alert('Give the team a name.'); return; }
+    if (players.length < 2) { alert('A team needs at least 2 players.'); return; }
+    if (new Set(players.map(p => p.toLowerCase())).size !== players.length) {
+      alert('Two players have the same name. Make each name different, for example Sam K and Sam R.');
+      return;
+    }
+    if (n >= 0) SQ[n] = { name: name, players: players };
+    else SQ.push({ name: name, players: players });
+    closeModal();
+    saveSquads();
+  }
+
+  function deleteSquad(n) {
+    if (!confirm('Delete ' + SQ[n].name + '? Past matches keep their records.')) return;
+    SQ.splice(n, 1);
+    closeModal();
+    saveSquads();
+  }
+
+  // ---------- connection and sign-in ----------
+  function renderAuth() {
+    $('authText').textContent = isScorer() ? 'Signed in as ' + SESSION.email + ' (scorer)' : 'Viewing only. Sign in to score.';
+    const b = $('authBtn');
+    b.textContent = isScorer() ? 'Sign out' : 'Scorer sign in';
+    b.onclick = isScorer() ? signOut : openSignIn;
+  }
+
+  async function api(method, path, body, prefer) {
+    if (!CFG) throw new Error('Not connected');
+    await refreshIfNeeded();
+    const headers = {
+      'apikey': CFG.key,
+      'Authorization': 'Bearer ' + (isScorer() ? SESSION.access_token : CFG.key),
+      'Content-Type': 'application/json'
+    };
+    if (prefer) headers['Prefer'] = prefer;
+    const res = await fetch(CFG.url.replace(/\/$/, '') + '/rest/v1/' + path, {
+      method: method, headers: headers, body: body ? JSON.stringify(body) : undefined
+    });
+    if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 140));
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  async function signIn(email, password) {
+    const res = await fetch(CFG.url.replace(/\/$/, '') + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'apikey': CFG.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error_description || data.msg || 'Sign in failed');
+    SESSION = {
+      access_token: data.access_token, refresh_token: data.refresh_token,
+      expires_at: Date.now() + data.expires_in * 1000, email: email
+    };
+    localStorage.setItem('cricketSession1', JSON.stringify(SESSION));
+  }
+
+  async function refreshIfNeeded() {
+    if (!SESSION || !SESSION.refresh_token) return;
+    if (Date.now() < SESSION.expires_at - 60000) return;
+    const res = await fetch(CFG.url.replace(/\/$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { 'apikey': CFG.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: SESSION.refresh_token })
+    });
+    const data = await res.json();
+    if (!res.ok) { SESSION = null; localStorage.removeItem('cricketSession1'); renderAuth(); applyMode(); throw new Error('Please sign in again'); }
+    SESSION.access_token = data.access_token;
+    SESSION.refresh_token = data.refresh_token;
+    SESSION.expires_at = Date.now() + data.expires_in * 1000;
+    localStorage.setItem('cricketSession1', JSON.stringify(SESSION));
+  }
+
+  function signOut() {
+    SESSION = null;
+    localStorage.removeItem('cricketSession1');
+    renderAuth();
+    applyMode();
+  }
+
+  function openConnect() {
+    openModal(
+      '<h2>Database settings</h2>' +
+      '<div class="small">Supabase: Project Settings, then API Keys. Use the Project URL and the publishable key (it starts with sb_publishable). Never paste the secret key.</div>' +
+      '<label>Project URL</label><input id="c_url" placeholder="https://xxxx.supabase.co" value="' + esc(CFG ? CFG.url : '') + '">' +
+      '<label>Publishable key</label><input id="c_key" placeholder="sb_publishable_..." value="' + esc(CFG ? CFG.key : '') + '">' +
+      '<button onclick="saveConnect()">Save and test</button>' +
+      '<button class="util" onclick="closeModal()">Close</button>'
+    );
+  }
+
+  async function saveConnect() {
+    const url = $('c_url').value.trim();
+    const key = $('c_key').value.trim();
+    if (!url || !key) { alert('Enter both the URL and the key.'); return; }
+    if (key.indexOf('sb_secret') === 0 || key.indexOf('service_role') >= 0) {
+      alert('That looks like a secret key. Never put it in this page. Use the publishable key instead.');
+      return;
+    }
+    const old = CFG;
+    CFG = { url: url, key: key };
+    try {
+      await api('GET', 'matches?select=id&limit=1');
+      localStorage.setItem(CFG_KEY, JSON.stringify(CFG));
+      closeModal();
+      setStatus('Connected to the database.', false);
+      loadEverything();
+      applyMode();
+    } catch (e) {
+      CFG = old;
+      alert('Could not connect: ' + e.message + '\nCheck the URL and key, and that the SQL script was run.');
+    }
+  }
+
+  function openSignIn() {
+    if (!CFG) { alert('Connect the database first (Database settings).'); return; }
+    openModal(
+      '<h2>Scorer sign in</h2>' +
+      '<label>Email</label><input id="s_email" type="email" autocapitalize="none">' +
+      '<label>Password</label><input id="s_pass" type="password">' +
+      '<button onclick="doSignIn()">Sign in</button>' +
+      '<button class="util" onclick="closeModal()">Cancel</button>'
+    );
+  }
+
+  async function doSignIn() {
+    try {
+      await signIn($('s_email').value.trim(), $('s_pass').value);
+      closeModal();
+      renderAuth();
+      applyMode();
+    } catch (e) {
+      alert(e.message);
+    }
+  }
+  // ---------- local save / undo ----------
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(S));
+    render();
+  }
+  function snapshot() {
+    S.history.push(JSON.stringify({ inn: S.inn[S.innings - 1], innings: S.innings }));
+    if (S.history.length > 200) S.history.shift();
+  }
+  function undo() {
+    if (!isScorer() || !S || !S.history.length) return;
+    const lastSeq = cur().seq;
+    const lastInn = S.innings;
+    const prev = JSON.parse(S.history.pop());
+    S.inn[prev.innings - 1] = prev.inn;
+    S.innings = prev.innings;
+    if (lastInn === prev.innings && lastSeq > prev.inn.seq) deleteBallRemote(lastInn, lastSeq);
+    else pushSnapshot();
+    closeModal();
+    save();
+  }
+
+  // ---------- starting a match ----------
+  function startMatch() {
+    const a = $('t1sel').value, b = $('t2sel').value;
+    if (a === '' || b === '') { alert('Choose both teams first. Add a team if the list is empty.'); return; }
+    if (a === b) { alert('Pick two different teams.'); return; }
+    const xi1 = playingXI[1].map(idx => SQ[a].players[idx]);
+    const xi2 = playingXI[2].map(idx => SQ[b].players[idx]);
+    if (xi1.length < 2 || xi2.length < 2) { alert('Tick at least 2 players for each team.'); return; }
+    S = {
+      teams: [
+        { name: SQ[a].name, players: xi1 },
+        { name: SQ[b].name, players: xi2 }
+      ],
+      maxOvers: Math.max(1, parseInt($('maxOvers').value) || 20),
+      innings: 1, target: null,
+      inn: [newInnings(), newInnings()],
+      history: [], started: false,
+      dbMatchId: null, playedAt: new Date().toISOString(), result: null, finished: false
+    };
+    save();
+    pickOpeners();
+  }
+
+  function options(list) {
+    return list.map((p, i) => '<option value="' + i + '">' + esc(p) + '</option>').join('');
+  }
+
+  function pickOpeners() {
+    const b = batters(), w = bowlers();
+    openModal(
+      '<h2>Start innings: ' + esc(S.teams[batTeamIdx()].name) + ' batting</h2>' +
+      '<label>Striker</label><select id="m_str">' + options(b) + '</select>' +
+      '<label>Non-striker</label><select id="m_non">' + options(b) + '</select>' +
+      '<label>Opening bowler (' + esc(S.teams[bowlTeamIdx()].name) + ')</label><select id="m_bowl">' + options(w) + '</select>' +
+      '<button onclick="confirmOpeners()">Go</button>'
+    );
+    $('m_non').value = '1';
+  }
+
+  function confirmOpeners() {
+    const s = parseInt($('m_str').value), n = parseInt($('m_non').value), bw = parseInt($('m_bowl').value);
+    if (s === n) { alert('Striker and non-striker must be different players.'); return; }
+    const i = cur();
+    i.striker = s; i.nonStriker = n; i.bowler = bw;
+    i.order = [s, n];
+    batStat(i, s); batStat(i, n); bowlStat(i, bw);
+    S.started = true;
+    closeModal();
+    save();
+    pushSnapshot();
+  }
+
+  // ---------- scoring ----------
+  function canScore() {
+    if (!isScorer()) { alert('Sign in as a scorer to score.'); return false; }
+    const i = cur();
+    if (i.done) { alert('This innings is over. Tap End Innings.'); return false; }
+    if (i.striker === null || i.bowler === null) return false;
+    return true;
+  }
+  function swapStrike(i) { const t = i.striker; i.striker = i.nonStriker; i.nonStriker = t; }
+
+  function afterBall() {
+    const i = cur();
+    const maxBalls = S.maxOvers * 6;
+    const chaseDone = S.innings === 2 && i.runs >= S.target;
+    const allOut = i.wickets >= batters().length - 1;
+    const oversDone = i.balls >= maxBalls;
+
+    if (chaseDone || allOut || oversDone) {
+      i.done = true;
+      save();
+      pushSnapshot();
+      setTimeout(() => alert(chaseDone ? 'Target reached. Tap End Innings for the result.' :
+        allOut ? 'All out. Tap End Innings.' : 'Overs finished. Tap End Innings.'), 50);
+      return;
+    }
+    if (i.balls % 6 === 0 && i.balls > 0 && i.overJustEnded !== i.balls) {
+      i.overJustEnded = i.balls;
+      const bs = bowlStat(i, i.bowler);
+      if (bs.overRuns === 0) bs.maidens++;
+      bs.overRuns = 0;
+      swapStrike(i);
+      i.lastBowler = i.bowler;
+      i.over = [];
+      save();
+      pickNextBowler();
+      return;
+    }
+    save();
+  }
+
+  function addRuns(n) {
+    if (!canScore()) return;
+    snapshot();
+    const i = cur();
+    const before = { ballsBefore: i.balls, striker: i.striker, nonStriker: i.nonStriker, bowler: i.bowler };
+    const bt = batStat(i, i.striker);
+    const bw = bowlStat(i, i.bowler);
+    bt.runs += n; bt.balls++;
+    if (n === 4) bt.fours++;
+    if (n === 6) bt.sixes++;
+    bw.balls++; bw.runs += n; bw.overRuns += n;
+    i.runs += n; i.balls++;
+    i.over.push(String(n));
+    if (n % 2 === 1) swapStrike(i);
+    saveBall(Object.assign(before, { runsBat: n, legal: true }));
+    afterBall();
+  }
+
+  // A wide adds no run here, by your rule. It is recorded and shown, but is not a legal ball.
+  function addExtra(type) {
+    if (!canScore()) return;
+    snapshot();
+    const i = cur();
+    const before = { ballsBefore: i.balls, striker: i.striker, nonStriker: i.nonStriker, bowler: i.bowler };
+    i.extras++;
+    i.over.push(type);
+    saveBall(Object.assign(before, { extraType: type === 'Wd' ? 'wide' : 'noball', extraRuns: 0, legal: false }));
+    save();
+  }
+
+  // ---------- no ball: pick the runs off the bat ----------
+  function openNoBall() {
+    if (!canScore()) return;
+    openModal(
+      '<h2>No ball</h2><div class="small">The no ball adds nothing. Pick the runs hit off the bat.</div>' +
+      '<label>Runs off the bat</label><select id="nb_runs">' +
+      '<option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select>' +
+      '<button onclick="confirmNoBall()">Add</button>' +
+      '<button class="util" onclick="closeModal()">Cancel</button>'
+    );
+  }
+
+  function confirmNoBall() {
+    const n = parseInt($('nb_runs').value) || 0;
+    closeModal();
+    snapshot();
+    const i = cur();
+    const before = { ballsBefore: i.balls, striker: i.striker, nonStriker: i.nonStriker, bowler: i.bowler };
+    const bt = batStat(i, i.striker);
+    const bw = bowlStat(i, i.bowler);
+    i.extras++;
+    bt.runs += n;
+    if (n === 4) bt.fours++;
+    if (n === 6) bt.sixes++;
+    if (n > 0) bt.balls++;
+    bw.runs += n; bw.overRuns += n;
+    i.runs += n;
+    i.over.push(n > 0 ? 'Nb+' + n : 'Nb');
+    if (n % 2 === 1) swapStrike(i);
+    saveBall(Object.assign(before, { runsBat: n, extraType: 'noball', extraRuns: 0, legal: false }));
+    afterBall();
+  }
+
+  // ---------- wicket, with the fielder ----------
+  function openWicket() {
+    if (!canScore()) return;
+    const i = cur();
+    const remaining = batters().map((p, idx) => idx).filter(idx => !i.order.includes(idx));
+    const lastWicket = i.wickets + 1 >= batters().length - 1;
+    let html = '<h2>Wicket</h2>' +
+      '<label>How out?</label><select id="w_how" onchange="wicketFielderLabel()">' +
+      '<option>Bowled</option><option>Caught</option><option>LBW</option><option>Stumped</option><option>Hit wicket</option><option>Run out</option>' +
+      '</select>' +
+      '<label>Who is out?</label><select id="w_who">' +
+      '<option value="' + i.striker + '">' + esc(batters()[i.striker]) + ' (striker)</option>' +
+      '<option value="' + i.nonStriker + '">' + esc(batters()[i.nonStriker]) + ' (non-striker)</option></select>' +
+      '<div id="w_fbox" class="hidden"><label id="w_flabel">Fielder</label>' +
+      '<select id="w_fielder"><option value="">Not recorded</option>' +
+      bowlers().map((p, idx) => '<option value="' + idx + '">' + esc(p) + '</option>').join('') + '</select></div>' +
+      '<label>Runs completed on this ball (run out only)</label><select id="w_runs"><option>0</option><option>1</option><option>2</option><option>3</option></select>';
+    if (!lastWicket && remaining.length) {
+      html += '<label>Next batter in</label><select id="w_next">' +
+        remaining.map(idx => '<option value="' + idx + '">' + esc(batters()[idx]) + '</option>').join('') + '</select>';
+    }
+    html += '<button class="wicket" onclick="confirmWicket()">Confirm wicket</button>' +
+            '<button class="util" onclick="closeModal()">Cancel</button>';
+    openModal(html);
+  }
+
+  function wicketFielderLabel() {
+    const how = $('w_how').value;
+    const box = $('w_fbox');
+    const label = $('w_flabel');
+    if (how === 'Caught') { box.classList.remove('hidden'); label.textContent = 'Caught by (pick the bowler for caught and bowled)'; }
+    else if (how === 'Run out') { box.classList.remove('hidden'); label.textContent = 'Run out by'; }
+    else if (how === 'Stumped') { box.classList.remove('hidden'); label.textContent = 'Stumped by (the keeper)'; }
+    else { box.classList.add('hidden'); }
+  }
+
+  function confirmWicket() {
+    snapshot();
+    const i = cur();
+    const before = { ballsBefore: i.balls, striker: i.striker, nonStriker: i.nonStriker, bowler: i.bowler };
+    const how = $('w_how').value;
+    const who = parseInt($('w_who').value);
+    const fEl = $('w_fielder');
+    const fIdx = (fEl && fEl.value !== '') ? parseInt(fEl.value) : null;
+    const fielderName = fIdx === null ? null : bowlers()[fIdx];
+    const extraRuns = how === 'Run out' ? parseInt($('w_runs').value) : 0;
+    const nextEl = $('w_next');
+    const next = nextEl ? parseInt(nextEl.value) : null;
+
+    const bt = batStat(i, i.striker);
+    const bw = bowlStat(i, i.bowler);
+    bt.balls++;
+    bt.runs += extraRuns;
+    i.runs += extraRuns;
+    bw.balls++; bw.runs += extraRuns; bw.overRuns += extraRuns;
+    i.balls++;
+    i.wickets++;
+    if (how !== 'Run out') bw.wickets++;
+
+    const bname = bowlers()[i.bowler];
+    const outStat = batStat(i, who);
+    let how2;
+    if (how === 'Bowled') how2 = 'b ' + bname;
+    else if (how === 'LBW') how2 = 'lbw b ' + bname;
+    else if (how === 'Caught') how2 = (fIdx === i.bowler ? 'c & b ' + bname : 'c ' + (fielderName || 'fielder') + ' b ' + bname);
+    else if (how === 'Stumped') how2 = 'st ' + (fielderName || 'keeper') + ' b ' + bname;
+    else if (how === 'Hit wicket') how2 = 'hit wicket b ' + bname;
+    else how2 = 'run out' + (fielderName ? ' (' + fielderName + ')' : '');
+    outStat.out = how2;
+    outStat.isOut = true;
+    i.fow.push(i.runs + '/' + i.wickets + ' (' + batters()[who] + ', ' + oversText(i.balls) + ')');
+    i.over.push('W');
+
+    saveBall(Object.assign(before, { runsBat: extraRuns, legal: true, wicketType: how, dismissed: who, fielder: fielderName }));
+
+    if (extraRuns % 2 === 1) swapStrike(i);
+    if (next !== null && !isNaN(next)) {
+      if (who === i.striker) i.striker = next; else i.nonStriker = next;
+      i.order.push(next);
+      batStat(i, next);
+    } else {
+      if (who === i.striker) i.striker = null; else i.nonStriker = null;
+    }
+    closeModal();
+    afterBall();
+  }
+
+  // ---------- bowler change ----------
+  function pickNextBowler() {
+    const i = cur();
+    const w = bowlers();
+    openModal(
+      '<h2>New over</h2><label>Next bowler</label><select id="m_nb">' +
+      w.map((p, idx) => idx === i.lastBowler ? '' : '<option value="' + idx + '">' + esc(p) + '</option>').join('') +
+      '</select><button onclick="confirmBowler()">Go</button>'
+    );
+  }
+  function confirmBowler() {
+    const i = cur();
+    i.bowler = parseInt($('m_nb').value);
+    bowlStat(i, i.bowler);
+    closeModal();
+    save();
+    pushSnapshot();
+  }
+
+  // ---------- move a player between teams ----------
+  function openMovePlayer(inMatch) {
+    if (!isScorer()) { alert('Sign in as a scorer first.'); return; }
+    if (SQ.length < 2 && !inMatch) { alert('You need at least two saved teams first.'); return; }
+    let rows = [];
+    if (inMatch) {
+      S.teams.forEach((t, ti) => t.players.forEach((p, pi) => {
+        if (playerBusy(ti, pi)) return;
+        rows.push({ label: p + ' (' + t.name + ')', val: ti + ':' + pi });
+      }));
+      if (!rows.length) { alert('Everyone has already batted, bowled, or is at the crease.'); return; }
+    } else {
+      SQ.forEach((t, ti) => t.players.forEach((p, pi) => rows.push({ label: p + ' (' + t.name + ')', val: ti + ':' + pi })));
+      if (!rows.length) { alert('No players saved yet.'); return; }
+    }
+    openModal(
+      '<h2>Move a player</h2>' +
+      '<label>Player</label><select id="mv_p">' +
+      rows.map(r => '<option value="' + r.val + '">' + esc(r.label) + '</option>').join('') + '</select>' +
+      '<div class="small">The player moves to the other team.</div>' +
+      '<button onclick="confirmMove(' + (inMatch ? 'true' : 'false') + ')">Move</button>' +
+      '<button class="util" onclick="closeModal()">Cancel</button>'
+    );
+  }
+
+  function playerBusy(teamIdx, playerIdx) {
+    for (let n = 0; n < 2; n++) {
+      const inn = S.inn[n];
+      const batTeam = n === 0 ? 0 : 1, bowlTeam = n === 0 ? 1 : 0;
+      if (batTeam === teamIdx && (inn.order.includes(playerIdx) || inn.striker === playerIdx || inn.nonStriker === playerIdx)) return true;
+      if (bowlTeam === teamIdx && (inn.bowl[playerIdx] || inn.bowler === playerIdx)) return true;
+    }
+    return false;
+  }
+
+  function confirmMove(inMatch) {
+    const parts = $('mv_p').value.split(':');
+    const from = parseInt(parts[0]), pi = parseInt(parts[1]);
+    const to = from === 0 ? 1 : 0;
+    if (inMatch) {
+      const name = S.teams[from].players[pi];
+      if (S.teams[to].players.some(p => p.toLowerCase() === name.toLowerCase())) { alert('The other team already has a player with that name.'); return; }
+      if (S.teams[from].players.length <= 2) { alert('A team must keep at least 2 players.'); return; }
+      const list = S.teams[from].players;
+      const last = list.length - 1;
+      if (pi !== last) {
+        if (playerBusy(from, last)) { alert('This player cannot be moved right now. Move a different player.'); return; }
+        const t = list[pi]; list[pi] = list[last]; list[last] = t;
+      }
+      S.teams[from].players.pop();
+      S.teams[to].players.push(name);
+      save();
+      pushSnapshot();
+    } else {
+      const name = SQ[from].players[pi];
+      if (SQ[to].players.some(p => p.toLowerCase() === name.toLowerCase())) { alert('The other team already has a player with that name.'); return; }
+      if (SQ[from].players.length <= 2) { alert('A team must keep at least 2 players.'); return; }
+      SQ[from].players.splice(pi, 1);
+      SQ[to].players.push(name);
+      saveSquads();
+    }
+    closeModal();
+  }
+
+  // ---------- innings and match ----------
+  function endInnings() {
+    if (!isScorer()) { alert('Sign in as a scorer first.'); return; }
+    const i = cur();
+    if (S.innings === 1) {
+      if (!confirm('End first innings? ' + S.teams[0].name + ' scored ' + i.runs + '/' + i.wickets + '.')) return;
+      S.target = i.runs + 1;
+      S.innings = 2;
+      S.history = [];
+      save();
+      pushSnapshot();
+      pickOpeners();
+    } else {
+      showResult();
+    }
+  }
+
+  function showResult() {
+    const a = S.inn[0], b = S.inn[1];
+    const t = S.teams;
+    let msg, winner = null, loser = null;
+    if (b.runs >= S.target) {
+      msg = t[1].name + ' won by ' + (t[1].players.length - 1 - b.wickets) + ' wickets.';
+      winner = t[1].name; loser = t[0].name;
+    } else if (b.runs === a.runs) {
+      msg = 'Match tied.';
+    } else {
+      msg = t[0].name + ' won by ' + (a.runs - b.runs) + ' runs.';
+      winner = t[0].name; loser = t[1].name;
+    }
+    S.result = msg;
+    S.finished = true;
+    save();
+    alert(msg);
+    finishMatchWithAwards(msg, winner, loser);
+  }
+
+  function newMatch() {
+    if (!isScorer()) return;
+    if (!confirm('Start a new match? The scorecard on this screen is cleared. Balls already saved stay in the Stats tab.')) return;
+    localStorage.removeItem(KEY);
+    S = null;
+    closeModal();
+    render();
+  }
+
+  function showTab(which) {
+    $('scoreArea').classList.toggle('hidden', which !== 'score');
+    $('statsArea').classList.toggle('hidden', which !== 'stats');
+    $('tabScore').classList.toggle('active', which === 'score');
+    $('tabStats').classList.toggle('active', which === 'stats');
+    if (which === 'stats') loadEverything();
+  }
+
+  // ---------- drawing ----------
+  function battingRows(innIdx, live) {
+    const i = S.inn[innIdx];
+    const team = S.teams[innIdx === 0 ? 0 : 1].players;
+    let rows = '';
+    i.order.forEach(idx => {
+      const st = i.bat[idx] || { runs: 0, balls: 0, fours: 0, sixes: 0, out: '' };
+      const isStr = live && idx === i.striker;
+      const isNon = live && idx === i.nonStriker;
+      const status = st.isOut ? st.out : (live ? (isStr || isNon ? 'not out' : '') : 'not out');
+      rows += '<tr class="' + (isStr ? 'on' : '') + '"><td>' + esc(team[idx]) + (isStr ? ' *' : '') +
+        '<div style="font-size:11px;opacity:.7;font-weight:normal">' + esc(status) + '</div></td>' +
+        '<td>' + st.runs + '</td><td>' + st.balls + '</td><td>' + st.fours + '</td><td>' + st.sixes + '</td><td>' + sr(st.runs, st.balls) + '</td></tr>';
+    });
+    return rows;
+  }
+
+  function bowlingRows(innIdx, live) {
+    const i = S.inn[innIdx];
+    const team = S.teams[innIdx === 0 ? 1 : 0].players;
+    let rows = '';
+    Object.keys(i.bowl).forEach(k => {
+      const b = i.bowl[k];
+      const isOn = live && parseInt(k) === i.bowler;
+      rows += '<tr class="' + (isOn ? 'on' : '') + '"><td>' + esc(team[k]) + (isOn ? ' *' : '') + '</td>' +
+        '<td>' + oversText(b.balls) + '</td><td>' + b.maidens + '</td><td>' + b.runs + '</td><td>' + b.wickets + '</td><td>' + econ(b.runs, b.balls) + '</td></tr>';
+    });
+    return rows;
+  }
+
+  const BAT_HEAD = '<tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr>';
+  const BOWL_HEAD = '<tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr>';
+
+  function liveBatRows(i) {
+    let rows = '';
+    [i.striker, i.nonStriker].forEach(idx => {
+      if (idx === null) return;
+      const st = i.bat[idx] || { runs: 0, balls: 0, fours: 0, sixes: 0 };
+      const isStr = idx === i.striker;
+      rows += '<tr class="' + (isStr ? 'on' : '') + '"><td>' + esc(batters()[idx]) + (isStr ? ' *' : '') + '</td>' +
+        '<td>' + st.runs + '</td><td>' + st.balls + '</td><td>' + st.fours + '</td><td>' + st.sixes + '</td><td>' + sr(st.runs, st.balls) + '</td></tr>';
+    });
+    return rows;
+  }
+
+  function render() {
+    renderSquads();
+    renderAuth();
+    const scorer = isScorer();
+    const haveMatch = !!(S && S.started);
+    $('setup').classList.toggle('hidden', !(scorer && !haveMatch));
+    $('viewerWait').classList.toggle('hidden', scorer || haveMatch);
+    $('match').classList.toggle('hidden', !haveMatch);
+    document.querySelectorAll('#match .scorer-only').forEach(el => el.classList.toggle('hidden', !scorer));
+    if (!haveMatch) return;
+
+    const i = cur();
+    $('inningsLabel').textContent = 'Innings ' + S.innings + ': ' + S.teams[batTeamIdx()].name + ' batting, ' + S.maxOvers + ' overs';
+    $('score').textContent = i.runs + '/' + i.wickets;
+    $('overs').textContent = 'Overs: ' + oversText(i.balls) + ' / ' + S.maxOvers;
+    const ov = i.balls / 6;
+    $('rates').textContent = 'Run rate: ' + (ov > 0 ? (i.runs / ov).toFixed(2) : '0.00');
+    $('extras').textContent = 'Extras: ' + i.extras;
+
+    const chase = $('chase');
+    if (S.innings === 2 && S.target) {
+      const need = S.target - i.runs;
+      const left = S.maxOvers * 6 - i.balls;
+      chase.classList.remove('hidden');
+      if (need <= 0) {
+        chase.textContent = S.teams[1].name + ' have reached the target of ' + S.target + '!';
+      } else {
+        const rrr = left > 0 ? (need * 6 / left).toFixed(2) : '-';
+        chase.textContent = 'Target ' + S.target + '. Need ' + need + ' from ' + left + ' balls. Required rate ' + rrr;
+      }
+    } else {
+      chase.classList.add('hidden');
+    }
+
+    $('batTable').innerHTML = BAT_HEAD + liveBatRows(i);
+
+    let brow = '';
+    if (i.bowler !== null) {
+      const b = i.bowl[i.bowler] || { balls: 0, runs: 0, wickets: 0, maidens: 0 };
+      brow = '<tr class="on"><td>' + esc(bowlers()[i.bowler]) + ' *</td><td>' + oversText(b.balls) + '</td><td>' + b.maidens +
+        '</td><td>' + b.runs + '</td><td>' + b.wickets + '</td><td>' + econ(b.runs, b.balls) + '</td></tr>';
+    }
+    $('bowlTable').innerHTML = BOWL_HEAD + brow;
+
+    $('thisOver').innerHTML = 'This over: ' + i.over.map(b => {
+      const cls = b === 'W' ? 'w' : (b === 'Wd' || b.indexOf('Nb') === 0) ? 'x' : '';
+      return '<span class="ball ' + cls + '">' + b + '</span>';
+    }).join('');
+
+    let html = '';
+    for (let n = 0; n < 2; n++) {
+      if (n === 1 && S.innings < 2) break;
+      const inn = S.inn[n];
+      const isLive = (n + 1 === S.innings);
+      html += '<div class="card"><b>' + esc(S.teams[n].name) + ' ' + inn.runs + '/' + inn.wickets + ' (' + oversText(inn.balls) + ' ov)</b>' +
+        '<table>' + BAT_HEAD + battingRows(n, isLive) + '</table>' +
+        '<div class="small">Extras: ' + inn.extras + '</div>' +
+        '<table>' + BOWL_HEAD + bowlingRows(n, isLive) + '</table>' +
+        (inn.fow.length ? '<div class="small" style="text-align:left"><b>Fall of wickets:</b> ' + esc(inn.fow.join(', ')) + '</div>' : '') +
+        '</div>';
+    }
+    $('scorecard').innerHTML = html;
+  }
+  // ---------- saving to the database (scorer only) ----------
+  let dbMatchId = null;
+  let saveQueue = [];
+  let saving = false;
+  let liveTimer = null;
+
+  function queueJob(fn) {
+    if (!CFG || !isScorer()) return;
+    saveQueue.push(fn);
+    runQueue();
+  }
+
+  async function runQueue() {
+    if (saving) return;
+    saving = true;
+    while (saveQueue.length) {
+      try {
+        await saveQueue[0]();
+        saveQueue.shift();
+        setStatus(saveQueue.length ? 'Saving... (' + saveQueue.length + ' waiting)' : 'All balls saved to the database.', false);
+      } catch (e) {
+        setStatus('Could not save: ' + e.message + ' Retrying...', true);
+        await new Promise(r => setTimeout(r, 4000));
+      }
+    }
+    saving = false;
+  }
+
+  async function ensureMatch() {
+    if (S.dbMatchId) { dbMatchId = S.dbMatchId; return; }
+    const rows = await api('POST', 'matches', [{
+      team1: S.teams[0].name, team2: S.teams[1].name,
+      max_overs: S.maxOvers, status: 'live', state: publicState()
+    }], 'return=representation');
+    S.dbMatchId = rows[0].id;
+    dbMatchId = rows[0].id;
+    localStorage.setItem(KEY, JSON.stringify(S));
+  }
+
+  function publicState() {
+    const copy = JSON.parse(JSON.stringify(S));
+    delete copy.history;
+    return copy;
+  }
+
+  function saveBall(info) {
+    if (!isScorer() || !CFG) return;
+    const i = cur();
+    i.seq++;
+    const bt = batTeamIdx(), bw = bowlTeamIdx();
+    const row = {
+      innings: S.innings, seq: i.seq,
+      over_no: Math.floor(info.ballsBefore / 6),
+      ball_in_over: (info.ballsBefore % 6) + 1,
+      batting_team: S.teams[bt].name, bowling_team: S.teams[bw].name,
+      striker: S.teams[bt].players[info.striker],
+      non_striker: S.teams[bt].players[info.nonStriker],
+      bowler: S.teams[bw].players[info.bowler],
+      runs_bat: info.runsBat || 0,
+      extra_type: info.extraType || null,
+      extra_runs: info.extraRuns || 0,
+      is_legal: info.legal,
+      wicket_type: info.wicketType || null,
+      dismissed: (info.dismissed === undefined || info.dismissed === null) ? null : S.teams[bt].players[info.dismissed],
+      fielder: info.fielder || null
+    };
+    queueJob(async function () {
+      await ensureMatch();
+      row.match_id = dbMatchId;
+      await api('POST', 'balls?on_conflict=match_id,innings,seq', [row], 'resolution=merge-duplicates');
+    });
+    pushSnapshot();
+  }
+
+  function pushSnapshot() {
+    queueJob(async function () {
+      await ensureMatch();
+      await api('PATCH', 'matches?id=eq.' + dbMatchId, {
+        state: publicState(), target: S.target, result: S.result || null
+      });
+    });
+  }
+
+  function deleteBallRemote(innings, seq) {
+    queueJob(async function () {
+      await ensureMatch();
+      await api('DELETE', 'balls?match_id=eq.' + dbMatchId + '&innings=eq.' + innings + '&seq=eq.' + seq);
+    });
+    pushSnapshot();
+  }
+
+  function finishMatchRemote(result, winner, mvp, fighter) {
+    queueJob(async function () {
+      await ensureMatch();
+      await api('PATCH', 'matches?id=eq.' + dbMatchId, {
+        status: 'finished', result: result, winner: winner,
+        mvp: mvp, fighter: fighter, state: publicState()
+      });
+    });
+  }
+
+  function pushSquads() {
+    queueJob(async function () {
+      for (const t of SQ) {
+        await api('POST', 'squads?on_conflict=name', [{ name: t.name, players: t.players }], 'resolution=merge-duplicates');
+      }
+    });
+  }
+
+  // ---------- viewers follow the live match ----------
+  async function loadLiveMatch() {
+    if (!CFG || isScorer()) return;
+    try {
+      const rows = await api('GET', 'matches?status=eq.live&order=played_at.desc&limit=1&select=id,state');
+      if (rows && rows.length && rows[0].state) {
+        S = rows[0].state;
+        S.dbMatchId = rows[0].id;
+        S.history = [];
+        render();
+        setStatus('Watching live. Updates every few seconds.', false);
+      } else {
+        S = null;
+        render();
+        setStatus('No live match right now.', false);
+      }
+    } catch (e) {
+      setStatus('Could not load the live match: ' + e.message, true);
+    }
+  }
+
+  function startLivePolling() {
+    if (liveTimer) clearInterval(liveTimer);
+    liveTimer = setInterval(function () {
+      if (!isScorer() && document.visibilityState === 'visible') loadLiveMatch();
+    }, 5000);
+  }
+
+  function applyMode() {
+    renderAuth();
+    if (isScorer()) {
+      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+      try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+      render();
+      pushSquads();
+    } else {
+      S = null;
+      render();
+      loadLiveMatch();
+      startLivePolling();
+    }
+  }
+
+  // ---------- points, MVP and fighter ----------
+  function pointsFromBalls(balls) {
+    const P = {};
+    function p(name) {
+      if (!P[name]) P[name] = { name: name, runs: 0, fours: 0, sixes: 0, bat: 0, bowl: 0, field: 0, wkts: 0, legal: 0, conceded: 0, maidens: 0, points: 0 };
+      return P[name];
+    }
+    const overRuns = {};
+    balls.forEach(b => {
+      const bt = p(b.striker);
+      bt.runs += b.runs_bat;
+      if (b.runs_bat === 4) bt.fours++;
+      if (b.runs_bat === 6) bt.sixes++;
+      const bw = p(b.bowler);
+      if (b.is_legal) bw.legal++;
+      bw.conceded += b.runs_bat + b.extra_runs;
+      if (b.wicket_type && b.wicket_type !== 'Run out') bw.wkts++;
+      const k = b.bowler + '|' + b.innings + '|' + b.over_no;
+      if (!overRuns[k]) overRuns[k] = { who: b.bowler, runs: 0, legal: 0 };
+      overRuns[k].runs += b.runs_bat + b.extra_runs;
+      if (b.is_legal) overRuns[k].legal++;
+      if (b.fielder && ['Caught', 'Stumped', 'Run out'].indexOf(b.wicket_type) >= 0) {
+        if (!(b.wicket_type === 'Caught' && b.fielder === b.bowler)) p(b.fielder).field += 10;
+      }
+    });
+    Object.keys(overRuns).forEach(k => {
+      const o = overRuns[k];
+      if (o.legal === 6 && o.runs === 0) p(o.who).maidens++;
+    });
+    Object.values(P).forEach(x => {
+      x.bat = x.runs + x.fours + x.sixes * 2 + (x.runs >= 50 ? 10 : 0);
+      const economyLimit = x.legal;   // 6 runs per over = 1 run per legal ball
+      x.bowl = x.wkts * 20 + x.maidens * 8 - Math.max(0, x.conceded - economyLimit);
+      x.points = x.bat + x.bowl + x.field;
+    });
+    return P;
+  }
+
+  function teamOf(balls, name) {
+    for (const b of balls) {
+      if (b.striker === name || b.non_striker === name) return b.batting_team;
+      if (b.bowler === name || b.fielder === name) return b.bowling_team;
+    }
+    return null;
+  }
+
+  function awardsFor(balls, losingTeam) {
+    const P = pointsFromBalls(balls);
+    const list = Object.values(P).sort((a, b) => b.points - a.points);
+    const mvp = list.length ? list[0] : null;
+    let fighter = null;
+    if (losingTeam) {
+      const losers = list.filter(x => teamOf(balls, x.name) === losingTeam);
+      fighter = losers.length ? losers[0] : null;
+    }
+    return { mvp: mvp, fighter: fighter, all: list };
+  }
+
+  async function finishMatchWithAwards(resultText, winnerTeam, loserTeam) {
+    if (!CFG || !isScorer()) return;
+    try {
+      await ensureMatch();
+      const balls = await api('GET', 'balls?match_id=eq.' + dbMatchId + '&select=*&limit=10000');
+      const a = awardsFor(balls, resultText === 'Match tied.' ? null : loserTeam);
+      finishMatchRemote(resultText, winnerTeam, a.mvp ? a.mvp.name : null, a.fighter ? a.fighter.name : null);
+      alert('MVP: ' + (a.mvp ? a.mvp.name + ' (' + a.mvp.points + ' points)' : 'none') +
+        (a.fighter ? '\nFighter of the match: ' + a.fighter.name + ' (' + a.fighter.points + ' points)' : ''));
+    } catch (e) {
+      alert('Could not work out the awards: ' + e.message);
+    }
+  }
+
+  // ---------- ball by ball log ----------
+  let ALL_BALLS = [];
+  let ALL_MATCHES = [];
+
+  function describeBall(b) {
+    let t = b.over_no + '.' + b.ball_in_over + '  ' + b.bowler + ' to ' + b.striker + ': ';
+    if (b.extra_type === 'wide') t += 'WIDE';
+    else if (b.extra_type === 'noball') t += 'NO BALL' + (b.runs_bat ? ' + ' + b.runs_bat + ' off the bat' : '');
+    else if (b.wicket_type) {
+      t += 'OUT, ' + b.wicket_type.toLowerCase() + ', ' + b.dismissed + (b.fielder ? ' (' + b.fielder + ')' : '');
+      if (b.runs_bat) t += ', ' + b.runs_bat + ' run';
+    } else t += b.runs_bat + (b.runs_bat === 1 ? ' run' : ' runs');
+    return t;
+  }
+
+  async function loadBallLog() {
+    const mid = $('log_match').value;
+    if (!mid) { ALL_BALLS = []; renderBallLog(); return; }
+    try {
+      ALL_BALLS = await api('GET', 'balls?match_id=eq.' + mid + '&order=innings.asc,seq.asc&select=*&limit=10000');
+    } catch (e) { ALL_BALLS = []; }
+    renderBallLog();
+  }
+
+  function renderBallLog() {
+    const mode = $('log_mode').value;
+    const sel = $('log_player');
+    const keep = sel.value;
+    const names = new Set();
+    ALL_BALLS.forEach(b => { names.add(mode === 'bowl' ? b.bowler : b.striker); });
+    sel.innerHTML = Array.from(names).sort().map(n => '<option>' + esc(n) + '</option>').join('');
+    if (keep && names.has(keep)) sel.value = keep;
+    sel.classList.toggle('hidden', mode === 'all');
+    const who = sel.value;
+    let rows = ALL_BALLS;
+    if (mode === 'bat') rows = rows.filter(b => b.striker === who);
+    if (mode === 'bowl') rows = rows.filter(b => b.bowler === who);
+    $('ballLog').innerHTML = rows.length
+      ? rows.map(b => '<div class="small" style="text-align:left;border-bottom:1px solid #0b5d1e;padding:3px 0">Inn ' + b.innings + '  ' + esc(describeBall(b)) + '</div>').join('')
+      : '<div class="small">No balls to show.</div>';
+  }
+
+  // ---------- career stats ----------
+  async function loadCareer() {
+    const balls = await api('GET', 'balls?select=match_id,striker,bowler,runs_bat,extra_type,extra_runs,is_legal,wicket_type,dismissed&limit=100000');
+    const bat = {}, bowl = {};
+    balls.forEach(b => {
+      const s = bat[b.striker] || (bat[b.striker] = { name: b.striker, m: new Set(), runs: 0, balls: 0, fours: 0, sixes: 0, outs: 0 });
+      s.m.add(b.match_id);
+      s.runs += b.runs_bat;
+      if (b.extra_type !== 'wide') s.balls++;
+      if (b.runs_bat === 4) s.fours++;
+      if (b.runs_bat === 6) s.sixes++;
+      if (b.dismissed) {
+        const d = bat[b.dismissed] || (bat[b.dismissed] = { name: b.dismissed, m: new Set(), runs: 0, balls: 0, fours: 0, sixes: 0, outs: 0 });
+        d.m.add(b.match_id);
+        d.outs++;
+      }
+      const w = bowl[b.bowler] || (bowl[b.bowler] = { name: b.bowler, m: new Set(), legal: 0, runs: 0, wkts: 0 });
+      w.m.add(b.match_id);
+      if (b.is_legal) w.legal++;
+      w.runs += b.runs_bat + b.extra_runs;
+      if (b.wicket_type && b.wicket_type !== 'Run out') w.wkts++;
+    });
+    const batList = Object.values(bat).sort((x, y) => y.runs - x.runs);
+    const bowlList = Object.values(bowl).sort((x, y) => y.wkts - x.wkts || x.runs - y.runs);
+    $('careerBat').innerHTML =
+      '<tr><th>Player</th><th>Mat</th><th>Runs</th><th>Balls</th><th>4s</th><th>6s</th><th>Out</th><th>SR</th></tr>' +
+      (batList.length ? batList.map(r => '<tr><td>' + esc(r.name) + '</td><td>' + r.m.size + '</td><td>' + r.runs + '</td><td>' + r.balls + '</td><td>' + r.fours + '</td><td>' + r.sixes + '</td><td>' + r.outs + '</td><td>' + sr(r.runs, r.balls) + '</td></tr>').join('') : '<tr><td colspan="8">No balls yet.</td></tr>');
+    $('careerBowl').innerHTML =
+      '<tr><th>Player</th><th>Mat</th><th>Overs</th><th>Runs</th><th>Wkts</th><th>Econ</th></tr>' +
+      (bowlList.length ? bowlList.map(r => '<tr><td>' + esc(r.name) + '</td><td>' + r.m.size + '</td><td>' + oversText(r.legal) + '</td><td>' + r.runs + '</td><td>' + r.wkts + '</td><td>' + econ(r.runs, r.legal) + '</td></tr>').join('') : '<tr><td colspan="6">No balls yet.</td></tr>');
+  }
+
+  async function loadMatchList() {
+    ALL_MATCHES = await api('GET', 'matches?select=id,team1,team2,result,winner,mvp,fighter,status,played_at&order=played_at.desc&limit=50');
+    const keep = $('log_match').value;
+    $('log_match').innerHTML = '<option value="">Choose a match</option>' + ALL_MATCHES.map(m =>
+      '<option value="' + m.id + '">' + esc(m.team1 + ' v ' + m.team2) + ' (' + new Date(m.played_at).toLocaleDateString() + ')</option>').join('');
+    if (keep) $('log_match').value = keep;
+    $('pastMatches').innerHTML = ALL_MATCHES.length ? ALL_MATCHES.map(m =>
+      '<div class="small" style="text-align:left"><b>' + esc(m.team1 + ' v ' + m.team2) + '</b> (' + new Date(m.played_at).toLocaleDateString() + ')<br>' +
+      esc(m.result || (m.status === 'live' ? 'In progress' : 'Not finished')) +
+      (m.mvp ? '<br>MVP: ' + esc(m.mvp) : '') + (m.fighter ? '<br>Fighter of the match: ' + esc(m.fighter) : '') + '</div>'
+    ).join('<hr>') : 'No matches yet.';
+  }
+
+  function loadAwardTotals() {
+    const mvps = {}, fights = {};
+    ALL_MATCHES.filter(m => m.status === 'finished').forEach(m => {
+      if (m.mvp) mvps[m.mvp] = (mvps[m.mvp] || 0) + 1;
+      if (m.fighter) fights[m.fighter] = (fights[m.fighter] || 0) + 1;
+    });
+    const names = Array.from(new Set(Object.keys(mvps).concat(Object.keys(fights)))).sort();
+    $('awards').innerHTML = '<table><tr><th>Player</th><th>MVP</th><th>Fighter</th></tr>' +
+      (names.length ? names.map(n => '<tr><td>' + esc(n) + '</td><td>' + (mvps[n] || 0) + '</td><td>' + (fights[n] || 0) + '</td></tr>').join('') : '<tr><td colspan="3">No awards yet.</td></tr>') + '</table>';
+  }
+
+  async function loadEverything() {
+    if (!CFG) {
+      $('careerBat').innerHTML = '<tr><td>Connect the database first (Database settings).</td></tr>';
+      return;
+    }
+    try {
+      await loadMatchList();
+      await loadCareer();
+      loadAwardTotals();
+      await loadBallLog();
+    } catch (e) {
+      setStatus('Could not load stats: ' + e.message, true);
+    }
+  }
+
+  // ---------- start up ----------
+  renderAuth();
+  render();
+  if (!CFG) {
+    setStatus('Not connected yet. Tap Database settings and paste your Supabase URL and publishable key.', false);
+  } else {
+    setStatus(isScorer() ? 'Ready to score.' : 'Connected. Viewing only.', false);
+    applyMode();
+    loadEverything();
+  }
+</script>
+</body>
+</html>
