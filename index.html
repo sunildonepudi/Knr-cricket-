@@ -162,7 +162,7 @@
   let CFG = null;         // { url, key }
   let SESSION = null;     // the scorer's sign-in
   try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
-  try { CFG = JSON.parse(localStorage.getItem(CFG_KEY)); } catch (e) { CFG = null; }
+  if (!CFG) CFG = { url: 'https://xfqjqgzbjzvgovvxnjms.supabase.co', key: 'sb_publishable_afMl98EguFL-n7FcN7jQOg_kl6sOgxT' };
   try { SESSION = JSON.parse(localStorage.getItem('cricketSession1')); } catch (e) { SESSION = null; }
 
   // ---------- helpers ----------
