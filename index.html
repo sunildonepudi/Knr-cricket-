@@ -1265,6 +1265,31 @@
     setStatus(isScorer() ? 'Ready to score.' : 'Connected. Viewing only.', false);
     applyMode();
     loadEverything();
+   // ---------- teams from the database ----------
+  async function loadSquadsFromDb() {
+    if (!CFG) return;
+    try {
+      const rows = await api('GET', 'squads?select=name,players&order=name.asc');
+      if (!rows || !rows.length) return;
+      const byName = {};
+      SQ.forEach(t => { byName[t.name.toLowerCase()] = t; });
+      rows.forEach(r => { byName[r.name.toLowerCase()] = { name: r.name, players: r.players || [] }; });
+      SQ = Object.values(byName);
+      localStorage.setItem(SQUAD_KEY, JSON.stringify(SQ));
+      renderSquads();
+    } catch (e) {}
+  }
+
+  function deleteSquad(n) {
+    if (!confirm('Delete ' + SQ[n].name + '? Past matches keep their records.')) return;
+    const name = SQ[n].name;
+    SQ.splice(n, 1);
+    closeModal();
+    saveSquads();
+    queueJob(async function () { await api('DELETE', 'squads?name=eq.' + encodeURIComponent(name)); });
+  }
+
+  loadSquadsFromDb();
   }
 </script>
 </body>
